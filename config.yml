@@ -1,0 +1,5 @@
+METRIC: "ssim"
+GRAYSCALE: true
+BLOCK_HW: [120, 120]     # (height, width)
+BLOCK_GHW: [9, 16]       # grid (gh, gw)
+STRIDE: 10               # 10 seconds
