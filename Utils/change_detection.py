@@ -13,7 +13,9 @@ from matplotlib.ticker import FuncFormatter
 from tqdm.auto import tqdm
 
 #Regex to extract times from video titles
-TIME_RE = re.compile(r".*-(\d{8})-(\d{6})-(\d{6})-")
+SWANN_RE   = re.compile(r".*-(\d{8})-(\d{6})-(\d{6})-")
+CONCORD_RE = re.compile(r".*?(\d{8})_(\d{6})-(\d{6})$")
+REOLINK_RE = re.compile(r"^\d{2}_(\d{8})(\d{6})$")
 VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm"}
 
 def normalize_box(box, w, h):
@@ -435,21 +437,41 @@ def find_seq_times(seq_dir: Path):
     if not vids:
         return None, None
 
-    m0 = TIME_RE.match(vids[0].stem)
-    m1 = TIME_RE.match(vids[-1].stem)
-
-    if not m0 or not m1:
+    def parse_time(p):
+        s = p.stem
+        m = SWANN_RE.match(s)
+        if m:
+            ymd,a,b = m.groups()
+            d = datetime.strptime(ymd,"%Y%m%d").date()
+            st = datetime.combine(d, datetime.strptime(a,"%H%M%S").time())
+            et = datetime.combine(d, datetime.strptime(b,"%H%M%S").time())
+            return st, (et if et>=st else et+timedelta(days=1))
+        m = CONCORD_RE.match(s)
+        if m:
+            ymd,a,b = m.groups()
+            d = datetime.strptime(ymd,"%Y%m%d").date()
+            st = datetime.combine(d, datetime.strptime(a,"%H%M%S").time())
+            et = datetime.combine(d, datetime.strptime(b,"%H%M%S").time())
+            return st, (et if et>=st else et+timedelta(days=1))
+        m = REOLINK_RE.match(s)
+        if m:
+            ymd,a = m.groups()
+            d = datetime.strptime(ymd,"%Y%m%d").date()
+            st = datetime.combine(d, datetime.strptime(a,"%H%M%S").time())
+            return st, None
         return None, None
+    
+    s0, _ = parse_time(vids[0])
+    if s0 is None: return (None, None)
 
-    ymd0, hms_start0, _ = m0.groups()
-    date0 = datetime.strptime(ymd0, "%Y%m%d").date()
-    t0 = datetime.strptime(hms_start0, "%H%M%S").time()
-    s0 = datetime.combine(date0, t0)
+    s1, e1 = parse_time(vids[-1])
+    if e1 is None:
+        if s1 is None: return (None, None)
+        d = estimate_FPS(vids[-1], True)
+        if d is None: return (None, None)
+        e1 = s1 + timedelta(seconds=d)
 
-    ymd1, _, hms_end1 = m1.groups()
-    date1 = datetime.strptime(ymd1, "%Y%m%d").date()
-    t1 = datetime.strptime(hms_end1, "%H%M%S").time()
-    e1 = datetime.combine(date1, t1)
+    if e1 < s0: e1 += timedelta(days=1)
     return s0, e1
 
 def save_plot(seq_dir, output_folder, events, ygrid, top_limit):

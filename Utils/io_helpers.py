@@ -9,7 +9,7 @@ import numpy as np
 
 VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm"}
 
-def estimate_FPS(video_path):
+def estimate_FPS(video_path, duration=False):
     """
     Returns the FPS of a video using OpenCV.
     If metadata is unreliable, it estimates FPS by sampling timestamps.
@@ -19,29 +19,48 @@ def estimate_FPS(video_path):
         raise IOError(f"Cannot open video: {video_path}")
 
     #Try getting FPS from metadata first
-    fps = cap.get(cv2.CAP_PROP_FPS)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    nframes = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     if fps and fps > 0:
-        cap.release()
-        return fps
+        if not duration:
+            cap.release()
+            return fps
+    else:
+        #If that doesn't work estimate FPS by sampling timestamps
+        timestamps = []
+        count = 0
+        while count < 50:
+            ok, _ = cap.read()
+            if not ok:
+                break
+            timestamps.append(cap.get(cv2.CAP_PROP_POS_MSEC))
+            count += 1
 
-    #If that doesn't work estimate FPS by sampling timestamps
-    timestamps = []
-    count = 0
-    while count < 50:
-        ok, _ = cap.read()
-        if not ok:
-            break
-        timestamps.append(cap.get(cv2.CAP_PROP_POS_MSEC))
-        count += 1
+        if len(timestamps) < 3:
+            raise ValueError("Not enough frames to estimate FPS.")
+
+        diffs = np.diff(timestamps)
+        diffs = diffs[diffs > 0]
+        fps = 1000.0 / np.median(diffs)
+        if not duration:
+            cap.release()
+            return fps
+        
+    if nframes > 0:
+        duration = nframes / fps
+    else:
+        # Try seek-to-end to get last timestamp
+        cap.set(cv2.CAP_PROP_POS_AVI_RATIO, 1)
+        cap.read()
+        dur_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+        if dur_ms and dur_ms > 0:
+            duration = dur_ms / 1000.0
     cap.release()
-
-    if len(timestamps) < 3:
-        raise ValueError("Not enough frames to estimate FPS.")
-
-    diffs = np.diff(timestamps)
-    diffs = diffs[diffs > 0]
-    fps_est = 1000.0 / np.median(diffs)
-    return fps_est
+    if duration is None or duration <= 0 or np.isnan(duration):
+        print("Could not determine duration from metadata or timestamps.")
+        return None
+    return duration
+        
 
 def natural_key(p):
     parts = re.split(r'(\d+)', p.name)
